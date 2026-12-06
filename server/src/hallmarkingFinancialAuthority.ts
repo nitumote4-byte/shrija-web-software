@@ -185,6 +185,15 @@ export function parseInvoiceMinBillSettings(raw: unknown): InvoiceMinBillSetting
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return defaults
   const rec = parsed as Record<string, unknown>
+  // Already-parsed settings (the /store route parses the KV row once before
+  // passing it here). Re-reading `minBillCharges` from this shape would turn
+  // the minimum charge off on every save.
+  if (!('minBillCharges' in rec) && typeof rec.enabled === 'boolean') {
+    return {
+      enabled: rec.enabled,
+      minAmount: parseMinBillAmount(rec.minAmount),
+    }
+  }
   return {
     enabled: Boolean(rec.minBillCharges),
     minAmount: parseMinBillAmount(rec.minBillAmount),

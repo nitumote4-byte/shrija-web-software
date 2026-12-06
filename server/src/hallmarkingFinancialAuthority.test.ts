@@ -656,7 +656,31 @@ describe('hallmarking financial authority', () => {
     assert.equal(calcPartyBalance(nextStore.invoices as never, [], 'Rajesh Jewellers'), 236)
   })
 
-  it('TEST C3: same lines with a total that does not match server rules stays preserved', () => {
+  it('TEST C2b: settings already parsed by the /store route still apply the minimum charge', () => {
+    const lines = [
+      { description: 'Nathiya', purity: '916', pcsRec: 2, hm: 1, rej: 0, melt: 1, rate: 75, amount: 75 },
+      { description: 'chain', purity: '916', pcsRec: 2, hm: 1, rej: 0, melt: 1, rate: 75, amount: 75 },
+    ]
+    const current = { parties: [baseParty()], invoices: [], funds: [] }
+    const next = {
+      parties: [baseParty()],
+      invoices: [baseInvoice({ lines, amount: 200, cgst: 18, sgst: 18, tax: 36, total: 236, minChargeAdjustment: 50 })],
+      funds: [],
+    }
+    // Same shape routes/data.ts passes: the KV row parsed once.
+    const routeSettings = parseInvoiceMinBillSettings({ minBillCharges: true, minBillAmount: 200 })
+    assert.deepEqual(parseInvoiceMinBillSettings(routeSettings), { enabled: true, minAmount: 200 })
+    const { financial, nextStore } = applyAuthority(current, next, routeSettings)
+    assert.equal(financial?.ok, true)
+    const inv = (nextStore.invoices as Record<string, unknown>[])[0]
+    assert.equal(inv.minChargeAdjustment, 50)
+    assert.equal(inv.total, 236)
+
+    const off = parseInvoiceMinBillSettings({ minBillCharges: false, minBillAmount: 200 })
+    assert.equal(parseInvoiceMinBillSettings(off).enabled, false)
+  })
+
+  it('TEST C3:same lines with a total that does not match server rules stays preserved', () => {
     const lines = [
       { description: 'Ring', purity: '22K', pcsRec: 4, hm: 4, rej: 0, melt: 0, rate: 37.5, amount: 150 },
     ]
