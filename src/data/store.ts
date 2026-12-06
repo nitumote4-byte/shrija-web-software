@@ -2242,6 +2242,8 @@ export const store = {
       row.tax = Number(((row.cgst || 0) + (row.sgst || 0) + (row.igst || 0)).toFixed(2))
       row.total = Number((row.amount + row.tax).toFixed(2))
     }
+    // Total may have changed (e.g. minimum charge applied) — re-derive Paid / Partial.
+    applyInvoicePaymentStatuses(data, row.partyName)
     save(data)
     return row
   },

@@ -631,6 +631,48 @@ describe('hallmarking financial authority', () => {
     assert.equal(inv.total, 1180)
   })
 
+  it('TEST C2: same lines re-saved with minimum charge applied → server accepts 236', () => {
+    const lines = [
+      { description: 'Ring', purity: '22K', pcsRec: 4, hm: 4, rej: 0, melt: 0, rate: 37.5, amount: 150 },
+    ]
+    const old = { lines, amount: 150, cgst: 13.5, sgst: 13.5, tax: 27, total: 177, minChargeAdjustment: 0 }
+    const current = { parties: [baseParty()], invoices: [baseInvoice(old)], funds: [] }
+    const next = {
+      parties: [baseParty()],
+      invoices: [
+        baseInvoice({ lines, amount: 200, cgst: 18, sgst: 18, tax: 36, total: 236, minChargeAdjustment: 50 }),
+      ],
+      funds: [],
+    }
+    const { financial, nextStore } = applyAuthority(current, next, {
+      minBillCharges: true,
+      minBillAmount: 200,
+    })
+    assert.equal(financial?.ok, true)
+    const inv = (nextStore.invoices as Record<string, unknown>[])[0]
+    assert.equal(inv.amount, 200)
+    assert.equal(inv.minChargeAdjustment, 50)
+    assert.equal(inv.total, 236)
+    assert.equal(calcPartyBalance(nextStore.invoices as never, [], 'Rajesh Jewellers'), 236)
+  })
+
+  it('TEST C3: same lines with a total that does not match server rules stays preserved', () => {
+    const lines = [
+      { description: 'Ring', purity: '22K', pcsRec: 4, hm: 4, rej: 0, melt: 0, rate: 37.5, amount: 150 },
+    ]
+    const old = { lines, amount: 150, cgst: 13.5, sgst: 13.5, tax: 27, total: 177, minChargeAdjustment: 0 }
+    const current = { parties: [baseParty()], invoices: [baseInvoice(old)], funds: [] }
+    const forged = { lines, amount: 500, cgst: 45, sgst: 45, tax: 90, total: 590, minChargeAdjustment: 350 }
+    const next = { parties: [baseParty()], invoices: [baseInvoice(forged)], funds: [] }
+    const settings = { minBillCharges: true, minBillAmount: 200 }
+    const { nextStore } = applyAuthority(current, next, settings)
+    assert.equal((nextStore.invoices as Record<string, unknown>[])[0].total, 177)
+
+    // Old bill sent back untouched after the setting was switched on: not rewritten.
+    const untouched = applyAuthority(current, { ...current }, settings)
+    assert.equal((untouched.nextStore.invoices as Record<string, unknown>[])[0].total, 177)
+  })
+
   it('TEST D: normal PUT with changed lines recalculates', () => {
     const current = {
       parties: [baseParty()],

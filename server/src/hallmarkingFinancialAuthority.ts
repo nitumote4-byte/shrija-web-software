@@ -264,6 +264,25 @@ function preserveServerInvoiceMoney(inv: Record<string, unknown>, prev: Record<s
   }
 }
 
+/**
+ * Lines are unchanged but the client sent a different total. Accept the change only
+ * when it equals what the server itself calculates from those lines under current
+ * rules. Untouched old bills keep their stored total, so a settings change never
+ * rewrites history; a forged total never matches, so it is ignored.
+ */
+function clientRecalculatedToServerRules(
+  inv: Record<string, unknown>,
+  prev: Record<string, unknown>,
+  actual: number,
+  minBill: MinBillApplyOpts & { useIgst: boolean },
+): boolean {
+  const clientTotal = Number(inv.total)
+  if (!Number.isFinite(clientTotal)) return false
+  if (Math.abs(clientTotal - (Number(prev.total) || 0)) <= 0.009) return false
+  const expected = invoiceTotalsFromActual(actual, minBill)
+  return Math.abs(clientTotal - expected.grandTotal) <= 0.009
+}
+
 function authorizeInvoices(
   currentStore: Record<string, unknown>,
   nextStore: Record<string, unknown>,
@@ -316,6 +335,11 @@ function authorizeInvoices(
       } else {
         const linesChanged = !prev || linesFingerprint(prev.lines) !== linesFingerprint(normalizedLines)
         if (!prev || linesChanged) {
+          applyInvoiceTotalsFromActual(inv, actual, minOpts)
+        } else if (clientRecalculatedToServerRules(inv, prev, actual, minOpts)) {
+          // Same lines, but the bill was re-saved under the current minimum-charge /
+          // GST rules (e.g. minimum charge newly applied). Accept it only because the
+          // server's own calculation gives exactly the total the client sent.
           applyInvoiceTotalsFromActual(inv, actual, minOpts)
         } else {
           // Unchanged lines: ignore client-inflated money fields.
