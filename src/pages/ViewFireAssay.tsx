@@ -16,6 +16,7 @@ import {
 } from '../data/manakFireAssayBridge'
 import { FireAssayReportSheet } from '../components/FireAssayReportSheet'
 import { getSession } from '../data/auth'
+import { cgSampleFromCornet } from '../data/fireAssayBis'
 import {
   arrangeFireAssayPresentation,
   finenessFromMasses,
@@ -176,6 +177,38 @@ export function ViewFireAssay() {
       return [...next]
     })
   }, [avgDelta])
+
+  /**
+   * Sheets on the cornet rule: WOTGCAA is the Lab Stock CG weight, so editing
+   * Delta moves the CG sample weight (cornet + delta). Older sheets keep the
+   * CG rows exactly as filled on Manak.
+   */
+  const cornetBasis = loadedSheet?.cg?.cgBasis === 'cornet'
+  useEffect(() => {
+    if (!cornetBasis) return
+    setRows((prev) => {
+      let changed = false
+      const next = prev.map((r) => {
+        if (r.key !== 'cg1' && r.key !== 'cg2') return r
+        const deltaText = r.key === 'cg1' ? delta1 : delta2
+        const cornet = Number(r.wotgcaa)
+        if (!(cornet > 0) || !String(deltaText).trim()) return r
+        const delta = Number(deltaText)
+        if (!Number.isFinite(delta)) return r
+        const sample = cgSampleFromCornet(cornet, delta).toFixed(3)
+        if (sample === r.sampleWeight) return r
+        changed = true
+        return {
+          ...r,
+          sampleDrawn: sample,
+          sampleWeight: sample,
+          fineness: finenessFromMasses(sample, cornet),
+          meanFineness: String(delta),
+        }
+      })
+      return changed ? next : prev
+    })
+  }, [cornetBasis, delta1, delta2])
 
   const sheetOptions = useMemo(() => {
     void tick

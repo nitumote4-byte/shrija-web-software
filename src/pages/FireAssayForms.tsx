@@ -7,7 +7,9 @@ import {
   blankLotSampleDrawnMg,
   blankLotSplitSeed,
   blankLotWotgcaaJitter,
+  cgSampleFromCornet,
   copperForCg,
+  DEFAULT_CG_DELTA,
   deltaMg,
   getBisDefaults,
   leadGramsForSample,
@@ -92,6 +94,14 @@ function FireAssaySheet({ mode }: { mode: Mode }) {
   const [copperCg2, setCopperCg2] = useState('')
   const [cg1Id, setCg1Id] = useState('')
   const [cg2Id, setCg2Id] = useState('')
+  /**
+   * 'cornet' (every new sheet): Lab Stock CG weight is the cornet after assay (WOTGCAA);
+   * CG sample weight = cornet + delta. 'legacy': a sheet saved before this rule,
+   * kept exactly as filled on Manak (Lab Stock weight = sample, WOTGCAA typed).
+   */
+  const [cgBasis, setCgBasis] = useState<'cornet' | 'legacy'>('cornet')
+  const [deltaIn1, setDeltaIn1] = useState('')
+  const [deltaIn2, setDeltaIn2] = useState('')
 
   const [jobQuery, setJobQuery] = useState('')
   const [jobOpen, setJobOpen] = useState(false)
@@ -121,6 +131,13 @@ function FireAssaySheet({ mode }: { mode: Mode }) {
   const cg2Row = allCg.find((r) => String(r.id) === cg2Id)
   const cg1Val = cg1Row?.weight ?? 0
   const cg2Val = cg2Row?.weight ?? 0
+  const isCornetBasis = cgBasis === 'cornet'
+  /** Check-gold sample weight (M1) saved on the sheet. */
+  const cgSample1 = isCornetBasis ? cgSampleFromCornet(cg1Val, Number(deltaIn1) || 0) : cg1Val
+  const cgSample2 = isCornetBasis ? cgSampleFromCornet(cg2Val, Number(deltaIn2) || 0) : cg2Val
+  /** Check-gold cornet (M2 / WOTGCAA) saved on the sheet. */
+  const cgCornet1 = isCornetBasis ? (cg1Val ? cg1Val.toFixed(3) : '') : wotgcaa1
+  const cgCornet2 = isCornetBasis ? (cg2Val ? cg2Val.toFixed(3) : '') : wotgcaa2
 
   const cgSelectRows = useMemo(() => {
     const byId = new Map<number, CgWeightRow>()
@@ -131,16 +148,26 @@ function FireAssaySheet({ mode }: { mode: Mode }) {
   }, [unusedCg, cg1Row, cg2Row])
 
   const delta1 = useMemo(() => {
+    if (isCornetBasis) {
+      const d = Number(deltaIn1)
+      if (!cg1Val || !deltaIn1.trim() || !Number.isFinite(d)) return ''
+      return d.toFixed(3)
+    }
     const w = Number(wotgcaa1)
     if (!cg1Val || !w) return ''
     return deltaMg(cg1Val, w).toFixed(3)
-  }, [cg1Val, wotgcaa1])
+  }, [isCornetBasis, deltaIn1, cg1Val, wotgcaa1])
 
   const delta2 = useMemo(() => {
+    if (isCornetBasis) {
+      const d = Number(deltaIn2)
+      if (!cg2Val || !deltaIn2.trim() || !Number.isFinite(d)) return ''
+      return d.toFixed(3)
+    }
     const w = Number(wotgcaa2)
     if (!cg2Val || !w) return ''
     return deltaMg(cg2Val, w).toFixed(3)
-  }, [cg2Val, wotgcaa2])
+  }, [isCornetBasis, deltaIn2, cg2Val, wotgcaa2])
 
   const avgDelta = useMemo(() => {
     if (!delta1 && !delta2) return ''
@@ -425,23 +452,31 @@ function FireAssaySheet({ mode }: { mode: Mode }) {
       pick1 = stock[0]
     }
 
+    // New sheet: Lab Stock weight is the CG cornet; sample = cornet + delta.
+    setCgBasis('cornet')
     if (pick1) {
+      const sample1 = cgSampleFromCornet(pick1.weight, DEFAULT_CG_DELTA[0])
       setCg1Id(String(pick1.id))
-      setCopperCg1(String(copperForCg(pick1.weight, nextPurity)))
-      setLeadCg1(leadGramsForSample(pick1.weight).toFixed(1))
-      setWotgcaa1((pick1.weight - 0.05).toFixed(3))
+      setDeltaIn1(DEFAULT_CG_DELTA[0].toFixed(3))
+      setCopperCg1(String(copperForCg(sample1, nextPurity)))
+      setLeadCg1(leadGramsForSample(sample1).toFixed(1))
+      setWotgcaa1(pick1.weight.toFixed(3))
     } else {
       setCg1Id('')
+      setDeltaIn1('')
       setCopperCg1('')
       setWotgcaa1('')
     }
     if (pick2) {
+      const sample2 = cgSampleFromCornet(pick2.weight, DEFAULT_CG_DELTA[1])
       setCg2Id(String(pick2.id))
-      setCopperCg2(String(copperForCg(pick2.weight, nextPurity)))
-      setLeadCg2(leadGramsForSample(pick2.weight).toFixed(1))
-      setWotgcaa2((pick2.weight - 0.03).toFixed(3))
+      setDeltaIn2(DEFAULT_CG_DELTA[1].toFixed(3))
+      setCopperCg2(String(copperForCg(sample2, nextPurity)))
+      setLeadCg2(leadGramsForSample(sample2).toFixed(1))
+      setWotgcaa2(pick2.weight.toFixed(3))
     } else {
       setCg2Id('')
+      setDeltaIn2('')
       setCopperCg2('')
       setWotgcaa2('')
     }
@@ -532,6 +567,10 @@ function FireAssaySheet({ mode }: { mode: Mode }) {
     setCopperCg2(cg.copperCg2 ? String(cg.copperCg2) : '')
     setCg1Id(cg.cg1Id ? String(cg.cg1Id) : '')
     setCg2Id(cg.cg2Id ? String(cg.cg2Id) : '')
+    const cornetBasis = cg.cgBasis === 'cornet'
+    setCgBasis(cornetBasis ? 'cornet' : 'legacy')
+    setDeltaIn1(cornetBasis && cg.delta1 != null ? Number(cg.delta1).toFixed(3) : '')
+    setDeltaIn2(cornetBasis && cg.delta2 != null ? Number(cg.delta2).toFixed(3) : '')
     setCgTick((t) => t + 1)
   }
 
@@ -566,6 +605,25 @@ function FireAssaySheet({ mode }: { mode: Mode }) {
     else setCg2Id(id)
     const row = allCg.find((r) => String(r.id) === id)
     if (!row || !purity) return
+    if (isCornetBasis) {
+      // Lab Stock weight = cornet; sample = cornet + delta.
+      const deltaText = which === 1 ? deltaIn1 : deltaIn2
+      const delta = deltaText.trim() ? Number(deltaText) || 0 : DEFAULT_CG_DELTA[which - 1]
+      const sample = cgSampleFromCornet(row.weight, delta)
+      const cu = String(copperForCg(sample, purity))
+      if (which === 1) {
+        if (!deltaText.trim()) setDeltaIn1(delta.toFixed(3))
+        setWotgcaa1(row.weight.toFixed(3))
+        setCopperCg1(cu)
+        setLeadCg1(leadGramsForSample(sample).toFixed(1))
+      } else {
+        if (!deltaText.trim()) setDeltaIn2(delta.toFixed(3))
+        setWotgcaa2(row.weight.toFixed(3))
+        setCopperCg2(cu)
+        setLeadCg2(leadGramsForSample(sample).toFixed(1))
+      }
+      return
+    }
     const cu = String(copperForCg(row.weight, purity))
     if (which === 1) {
       setCopperCg1(cu)
@@ -580,9 +638,9 @@ function FireAssaySheet({ mode }: { mode: Mode }) {
 
   useEffect(() => {
     if (!purity) return
-    if (cg1Val) setCopperCg1(String(copperForCg(cg1Val, purity)))
-    if (cg2Val) setCopperCg2(String(copperForCg(cg2Val, purity)))
-  }, [purity, cg1Val, cg2Val])
+    if (cgSample1) setCopperCg1(String(copperForCg(cgSample1, purity)))
+    if (cgSample2) setCopperCg2(String(copperForCg(cgSample2, purity)))
+  }, [purity, cgSample1, cgSample2])
 
   /** Live proof correction: when avgDelta changes, recalculate sample fineness only. */
   useEffect(() => {
@@ -641,19 +699,20 @@ function FireAssaySheet({ mode }: { mode: Mode }) {
       cg: {
         cg1Id: Number(cg1Id) || undefined,
         cg2Id: Number(cg2Id) || undefined,
-        cg1: cg1Val || 0,
-        cg2: cg2Val || 0,
+        cg1: cgSample1 || 0,
+        cg2: cgSample2 || 0,
         silverCg1: Number(silverCg1) || 0,
         silverCg2: Number(silverCg2) || 0,
         copperCg1: Number(copperCg1) || 0,
         copperCg2: Number(copperCg2) || 0,
         leadCg1: Number(leadCg1) || 4,
         leadCg2: Number(leadCg2) || 4,
-        wotgcaa1: Number(wotgcaa1) || 0,
-        wotgcaa2: Number(wotgcaa2) || 0,
+        wotgcaa1: Number(cgCornet1) || 0,
+        wotgcaa2: Number(cgCornet2) || 0,
         delta1: Number(delta1) || 0,
         delta2: Number(delta2) || 0,
         avgDelta: avg,
+        ...(isCornetBasis ? { cgBasis: 'cornet' as const } : {}),
       },
       rows: sheetRows.flatMap((r, i) => {
         const row = toRow(r, i, false)
@@ -697,6 +756,9 @@ function FireAssaySheet({ mode }: { mode: Mode }) {
     cg2Id,
     cg1Val,
     cg2Val,
+    cgBasis,
+    deltaIn1,
+    deltaIn2,
   ])
 
   const buildBlankLotPair = (
@@ -953,19 +1015,24 @@ function FireAssaySheet({ mode }: { mode: Mode }) {
       cg: {
         cg1Id: Number(cg1Id) || undefined,
         cg2Id: Number(cg2Id) || undefined,
-        cg1: Number(cg1Weight) || cg1Val || 0,
-        cg2: Number(cg2Weight) || cg2Val || 0,
+        cg1: isCornetBasis
+          ? cgSampleFromCornet(Number(cg1Weight) || cg1Val || 0, Number(deltaIn1) || 0)
+          : Number(cg1Weight) || cg1Val || 0,
+        cg2: isCornetBasis
+          ? cgSampleFromCornet(Number(cg2Weight) || cg2Val || 0, Number(deltaIn2) || 0)
+          : Number(cg2Weight) || cg2Val || 0,
         silverCg1: Number(silverCg1) || 0,
         silverCg2: Number(silverCg2) || 0,
         copperCg1: Number(copperCg1) || 0,
         copperCg2: Number(copperCg2) || 0,
         leadCg1: Number(leadCg1) || 4,
         leadCg2: Number(leadCg2) || 4,
-        wotgcaa1: Number(wotgcaa1) || 0,
-        wotgcaa2: Number(wotgcaa2) || 0,
+        wotgcaa1: isCornetBasis ? Number(cg1Weight) || cg1Val || 0 : Number(wotgcaa1) || 0,
+        wotgcaa2: isCornetBasis ? Number(cg2Weight) || cg2Val || 0 : Number(wotgcaa2) || 0,
         delta1: Number(delta1) || 0,
         delta2: Number(delta2) || 0,
         avgDelta: avg,
+        ...(isCornetBasis ? { cgBasis: 'cornet' as const } : {}),
       },
       rows: sheetRows
         .filter((r) => r.jobCardNo.trim())
@@ -1159,21 +1226,52 @@ function FireAssaySheet({ mode }: { mode: Mode }) {
           )
           return hit ? String(hit.id) : ''
         }
-        if (parsed.cg1) {
-          const id = matchCgId(parsed.cg1.weight, '')
-          if (id) setCg1Id(id)
-          if (parsed.cg1.silver) setSilverCg1(parsed.cg1.silver)
-          if (parsed.cg1.lead) setLeadCg1(parsed.cg1.lead)
-          if (parsed.cg1.wotgcaa) setWotgcaa1(parsed.cg1.wotgcaa)
-          if (parsed.cg1.copper) setCopperCg1(parsed.cg1.copper)
-        }
-        if (parsed.cg2) {
-          const id = matchCgId(parsed.cg2.weight, parsed.cg1 ? matchCgId(parsed.cg1.weight, '') : '')
-          if (id) setCg2Id(id)
-          if (parsed.cg2.silver) setSilverCg2(parsed.cg2.silver)
-          if (parsed.cg2.lead) setLeadCg2(parsed.cg2.lead)
-          if (parsed.cg2.wotgcaa) setWotgcaa2(parsed.cg2.wotgcaa)
-          if (parsed.cg2.copper) setCopperCg2(parsed.cg2.copper)
+        if (isCornetBasis) {
+          // Lab Stock weight is the CG cornet: match the file's WOTGCAA first,
+          // then its CG weight (older files). Delta = file sample − file cornet.
+          const applyCornetCg = (
+            which: 1 | 2,
+            cg: NonNullable<typeof parsed.cg1>,
+            skipId: string,
+          ): string => {
+            const id = matchCgId(cg.wotgcaa, skipId) || matchCgId(cg.weight, skipId)
+            const stock = id ? unused.find((r) => String(r.id) === id) : undefined
+            const fileSample = Number(cg.weight)
+            const fileCornet = Number(cg.wotgcaa)
+            const delta =
+              fileSample > 0 && fileCornet > 0 && fileSample !== fileCornet
+                ? Number((fileSample - fileCornet).toFixed(3))
+                : DEFAULT_CG_DELTA[which - 1]
+            const setId = which === 1 ? setCg1Id : setCg2Id
+            const setDelta = which === 1 ? setDeltaIn1 : setDeltaIn2
+            const setW = which === 1 ? setWotgcaa1 : setWotgcaa2
+            if (id) setId(id)
+            setDelta(delta.toFixed(3))
+            if (stock) setW(stock.weight.toFixed(3))
+            if (cg.silver) (which === 1 ? setSilverCg1 : setSilverCg2)(cg.silver)
+            if (cg.lead) (which === 1 ? setLeadCg1 : setLeadCg2)(cg.lead)
+            if (cg.copper) (which === 1 ? setCopperCg1 : setCopperCg2)(cg.copper)
+            return id
+          }
+          const firstId = parsed.cg1 ? applyCornetCg(1, parsed.cg1, '') : ''
+          if (parsed.cg2) applyCornetCg(2, parsed.cg2, firstId)
+        } else {
+          if (parsed.cg1) {
+            const id = matchCgId(parsed.cg1.weight, '')
+            if (id) setCg1Id(id)
+            if (parsed.cg1.silver) setSilverCg1(parsed.cg1.silver)
+            if (parsed.cg1.lead) setLeadCg1(parsed.cg1.lead)
+            if (parsed.cg1.wotgcaa) setWotgcaa1(parsed.cg1.wotgcaa)
+            if (parsed.cg1.copper) setCopperCg1(parsed.cg1.copper)
+          }
+          if (parsed.cg2) {
+            const id = matchCgId(parsed.cg2.weight, parsed.cg1 ? matchCgId(parsed.cg1.weight, '') : '')
+            if (id) setCg2Id(id)
+            if (parsed.cg2.silver) setSilverCg2(parsed.cg2.silver)
+            if (parsed.cg2.lead) setLeadCg2(parsed.cg2.lead)
+            if (parsed.cg2.wotgcaa) setWotgcaa2(parsed.cg2.wotgcaa)
+            if (parsed.cg2.copper) setCopperCg2(parsed.cg2.copper)
+          }
         }
 
         const avg = Number(avgDelta) || 0
@@ -1368,18 +1466,22 @@ function FireAssaySheet({ mode }: { mode: Mode }) {
           </div>
 
           <div className="field">
-            <label>WOTGCAA1</label>
+            <label>WOTGCAA1{isCornetBasis ? ' (Lab Stock CG)' : ''}</label>
             <input
               placeholder="WOTGCAA1"
-              value={wotgcaa1}
+              value={cgCornet1}
+              readOnly={isCornetBasis}
+              className={isCornetBasis ? 'table-input-disabled' : undefined}
               onChange={(e) => setWotgcaa1(e.target.value)}
             />
           </div>
           <div className="field">
-            <label>WOTGCAA2</label>
+            <label>WOTGCAA2{isCornetBasis ? ' (Lab Stock CG)' : ''}</label>
             <input
               placeholder="WOTGCAA2"
-              value={wotgcaa2}
+              value={cgCornet2}
+              readOnly={isCornetBasis}
+              className={isCornetBasis ? 'table-input-disabled' : undefined}
               onChange={(e) => setWotgcaa2(e.target.value)}
             />
           </div>
@@ -1401,7 +1503,10 @@ function FireAssaySheet({ mode }: { mode: Mode }) {
           </div>
 
           <div className="field">
-            <label>CG Weight 1{cg1Val ? ` · ${cg1Val.toFixed(3)} mg` : ''}</label>
+            <label>
+              {isCornetBasis ? `CG Cornet $1` : `CG Weight $1`}
+              {cgSample1 ? ` · sample ${cgSample1.toFixed(3)} mg` : ''}
+            </label>
             <select value={cg1Id} onChange={(e) => onCgSelect(1, e.target.value)}>
               <option value="">Select CG1</option>
               {cgSelectRows.map((r) => (
@@ -1413,10 +1518,22 @@ function FireAssaySheet({ mode }: { mode: Mode }) {
           </div>
           <div className="field">
             <label>Delta In Mg 1</label>
-            <input placeholder="Delta1" value={delta1} readOnly className="table-input-disabled" />
+            {isCornetBasis ? (
+              <input
+                placeholder="Delta1"
+                inputMode="decimal"
+                value={deltaIn1}
+                onChange={(e) => setDeltaIn1(e.target.value)}
+              />
+            ) : (
+              <input placeholder="Delta1" value={delta1} readOnly className="table-input-disabled" />
+            )}
           </div>
           <div className="field">
-            <label>CG Weight 2{cg2Val ? ` · ${cg2Val.toFixed(3)} mg` : ''}</label>
+            <label>
+              {isCornetBasis ? `CG Cornet $2` : `CG Weight $2`}
+              {cgSample2 ? ` · sample ${cgSample2.toFixed(3)} mg` : ''}
+            </label>
             <select value={cg2Id} onChange={(e) => onCgSelect(2, e.target.value)}>
               <option value="">Select CG2</option>
               {cgSelectRows.map((r) => (
@@ -1428,7 +1545,16 @@ function FireAssaySheet({ mode }: { mode: Mode }) {
           </div>
           <div className="field">
             <label>Delta In Mg 2</label>
-            <input placeholder="Delta2" value={delta2} readOnly className="table-input-disabled" />
+            {isCornetBasis ? (
+              <input
+                placeholder="Delta2"
+                inputMode="decimal"
+                value={deltaIn2}
+                onChange={(e) => setDeltaIn2(e.target.value)}
+              />
+            ) : (
+              <input placeholder="Delta2" value={delta2} readOnly className="table-input-disabled" />
+            )}
           </div>
           <div className="field" style={{ gridColumn: 'span 2' }}>
             <label>Average Delta In Mg</label>

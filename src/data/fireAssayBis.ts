@@ -111,6 +111,18 @@ export function deltaMg(cg: number, wotgcaa: number): number {
   return Number((cg - wotgcaa).toFixed(3))
 }
 
+/** Default proof loss (mg) for a new sheet's CG1 / CG2. */
+export const DEFAULT_CG_DELTA: [number, number] = [0.05, 0.03]
+
+/**
+ * Lab Stock CG weight is the check-gold cornet after assay (WOTGCAA).
+ * The check-gold sample weight (M1) is that cornet plus its proof loss.
+ */
+export function cgSampleFromCornet(cornet: number, delta: number): number {
+  if (!(cornet > 0)) return 0
+  return Number((cornet + (Number(delta) || 0)).toFixed(3))
+}
+
 /**
  * IS 1418 millesimal fineness from measured masses, with optional proof avgDelta.
  * F = (WOTGCAA + avgDelta) / SampleWeight × 1000

@@ -50,6 +50,12 @@ export type ManakFireAssaySheet = {
     delta1: number
     delta2: number
     avgDelta: number
+    /**
+     * 'cornet': cg1/cg2 = Lab Stock cornet + delta, wotgcaa = Lab Stock weight.
+     * Missing on sheets made before this rule (Lab Stock weight saved as cg1/cg2);
+     * those stay exactly as filled on Manak.
+     */
+    cgBasis?: 'cornet'
   }
   /** Filled lots only — used by Manak extension */
   rows: ManakFireAssayRow[]
